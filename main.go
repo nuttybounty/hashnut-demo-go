@@ -43,6 +43,7 @@ func main() {
 	{
 		api.GET("/products", h.ListProducts)
 		api.GET("/chains", h.ListChains)
+		api.GET("/checkout-pages", h.ListCheckoutPages)
 		api.POST("/orders", h.CreateOrder)
 		api.GET("/orders/:id", h.GetOrder)
 		api.POST("/orders/:id/confirm", h.ConfirmPaid)

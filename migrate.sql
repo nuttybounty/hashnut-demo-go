@@ -61,6 +61,15 @@ INSERT INTO t_coin_info (block_chain, token_symbol, chain_label, coin_label, con
     ('TRON', 'usdt', 'Tron',     'USDT', 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', 6);
 
 -- API Key 配置（每条链一个 splitter + 对应的 API 密钥）
+--
+-- 这段不要手填。用 HashNut MPC Client 的「一键开户」跑完后，完成页有「复制 SQL」按钮，
+-- 直接把复制出来的 INSERT 覆盖到这里即可。一键开户会一次性完成：
+--   部署分账合约 → 激活 → 创建 5 个收款地址 → 创建 API Key。
+--
+-- 一次一键开户只覆盖一条链。ETH 和 TRON 都要接的话，在客户端切换钱包后各跑一次，
+-- 把两段 INSERT 都贴进来（导出的 SQL 带 ON CONFLICT，重复执行会覆盖同链旧值）。
+--
+-- 下面是占位示例，直接执行会导致下单时验签失败。
 INSERT INTO t_hashnut_api_key (block_chain, splitter, access_key_id, secret_key) VALUES
     ('ETH',  '${split address}',  '${access-key-id}', 'secret-key'),
     ('TRON', '${split address}', '${access-key-id}', 'secret-key');

@@ -11,4 +11,4 @@ database:
 
 hashnut:
   testMode: false
-  baseURL: ""
+  baseURL: "http://localhost:3022/api/v4.1.0"   # 本地联调；提交前改回 ""（生产默认地址）

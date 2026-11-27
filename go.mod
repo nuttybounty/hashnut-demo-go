@@ -50,5 +50,7 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
-// For local development, uncomment the following line:
-// replace github.com/nuttybounty/hashnut-sdk-go/v4 => ../payment-sdk-go
+// v4.1（定制支付页）需要 SDK 的 CreateOrderV41 / QueryOrderV41 / ListCheckoutPages，
+// SDK 新版本发布前先指向本地 payment-sdk-go（feature/custom-checkout-page 分支）。
+// SDK 发版后删掉这行，并把上面 require 的版本号改成新 tag。
+replace github.com/nuttybounty/hashnut-sdk-go/v4 => ../payment-sdk-go

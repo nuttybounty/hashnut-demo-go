@@ -66,7 +66,8 @@ database:
 
 hashnut:
   testMode: false    # true = testnet, false = production
-  baseURL: ""        # Leave empty for default
+  baseURL: ""        # empty = default; for a local payment backend use http://localhost:3022/api/v4.0.0
+                     # (the SDK derives the v4.1 URL /api/v4.1.0 from it)        # Leave empty for default
 ```
 
 ### 5. Run Backend
@@ -120,7 +121,7 @@ In your HashNut merchant dashboard, set:
 Browser (localhost:5173)
   -> Click "Pay with Crypto"
   -> POST /api/orders (proxied to localhost:1800)
-  -> Redirect to HashNut payment page (defi.hashnut.io/pay)
+  -> Redirect to the HashNut payment page (the payUrl from the v4.1 create response, pointing to /checkout)
   -> User pays on-chain
   -> HashNut backend sends notification to ngrok URL -> localhost:1800/api/notify
   -> HashNut frontend redirects to http://localhost:5173/payment-result?state=4&...
@@ -133,10 +134,39 @@ Browser (localhost:5173)
 |--------|------|-------------|
 | GET | `/api/products` | List all products |
 | GET | `/api/chains` | List supported chains + coins (from DB) |
-| POST | `/api/orders` | Create order `{productId, blockChain, tokenSymbol}` |
+| GET | `/api/checkout-pages?blockChain=ETH` | Checkout pages available to the merchant on that chain (v4.1, see below) |
+| POST | `/api/orders` | Create order `{productId, blockChain, tokenSymbol, checkoutPage?, pageParams?}` |
 | GET | `/api/orders/:id` | Query order status |
 | POST | `/api/orders/:id/confirm` | Submit payment tx hash `{payTxId}` |
 | POST | `/api/notify` | HashNut payment result webhook |
+
+## v4.1 and Custom Checkout Pages
+
+The shop creates orders with the HashNut **v4.1** API (SDK `CreateOrderV41` / `QueryOrderV41`):
+
+- The response always contains `payUrl` (the HashNut `/checkout` page); just redirect the buyer to it.
+- You can choose a checkout page with `checkoutPage` (e.g. `card` = Banxa card payment) and pass `pageParams`:
+
+  ```bash
+  curl -X POST http://localhost:1800/api/orders -H 'Content-Type: application/json' \
+    -d '{"productId":1,"blockChain":"TRON","tokenSymbol":"usdt","checkoutPage":"card","pageParams":{"defaultFiat":"EUR"}}'
+  ```
+
+- Without `checkoutPage`, the merchant's default page is used, or the built-in HashNut crypto page if there is none.
+- An unknown or disabled `checkoutPage` makes order creation fail — it never falls back to the default page. List valid codes with
+  `GET /api/checkout-pages?blockChain=...`; pages are configured by HashNut on request.
+
+> Until the new SDK version is released, `go.mod` uses `replace` to point at a local `../payment-sdk-go` (on the `feature/custom-checkout-page` branch). Remove it and bump the version once the SDK is released.
+
+## Handling Payment Notifications
+
+`POST /api/notify` (`internal/notify/notify.go`) follows the recommended flow:
+
+1. **Verify the signature**: `base64(HMAC-SHA256(secretKey, uuid + timestamp + raw body))`, taken from the headers
+   `hashnut-webhook-uuid`, `hashnut-webhook-timestamp` and `hashnut-webhook-sign`. Always use the raw body bytes.
+2. **Don't rely on `state`**: v4.1 notifications carry only `payOrderId`, `merchantOrderId` and `accessSign`; the shop always queries the order.
+3. **Reply**: plain text `success` once processed. If it cannot be processed right now (query or DB failure), reply **HTTP 500** so HashNut retries;
+   an HTTP 200 whose body is not `success` is treated as a final failure and not retried.
 
 ## Database Schema
 

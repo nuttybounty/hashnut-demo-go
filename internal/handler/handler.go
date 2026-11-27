@@ -76,13 +76,47 @@ func (h *Handler) ListChains(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": chains})
 }
 
+// ListCheckoutPages GET /api/checkout-pages?blockChain=ETH
+//
+// 返回该链 API Key 所属商户可用（已启用）的支付页，前端可据此让买家选择支付方式。
+// 支付页由 HashNut 按商户需求配置；没有配置时返回空列表，下单不传 checkoutPage 即走 HashNut 默认页。
+func (h *Handler) ListCheckoutPages(c *gin.Context) {
+	blockChain := c.Query("blockChain")
+	if blockChain == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "blockChain is required"})
+		return
+	}
+	apiKey, err := h.store.GetApiKey(blockChain)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "unsupported chain: " + blockChain})
+		return
+	}
+	pages, err := h.getClient(apiKey.SecretKey).ListCheckoutPages(&sdkmodel.ListCheckoutPagesRequest{
+		AccessKeyID: apiKey.AccessKeyID,
+	})
+	if err != nil {
+		log.Printf("HashNut ListCheckoutPages failed: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "list checkout pages failed: " + err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": pages})
+}
+
 // CreateOrder POST /api/orders
-// Body: { "productId": 1, "blockChain": "ETH", "tokenSymbol": "usdt" }
+// Body: { "productId": 1, "blockChain": "ETH", "tokenSymbol": "usdt",
+//         "checkoutPage": "card", "pageParams": {"defaultFiat": "EUR"} }
+//
+// 使用 v4.1 下单（CreateOrderV41）：
+//   - checkoutPage / pageParams 可选；不传 checkoutPage 时走商户默认支付页，再无则走 HashNut 默认页。
+//   - checkoutPage 不存在或已停用时 HashNut 直接报错，不会回落到默认页。
+//   - 响应一定带 payUrl（指向 HashNut /checkout 页），前端直接跳转。
 func (h *Handler) CreateOrder(c *gin.Context) {
 	var req struct {
-		ProductID   int    `json:"productId" binding:"required"`
-		BlockChain  string `json:"blockChain" binding:"required"`
-		TokenSymbol string `json:"tokenSymbol" binding:"required"`
+		ProductID    int               `json:"productId" binding:"required"`
+		BlockChain   string            `json:"blockChain" binding:"required"`
+		TokenSymbol  string            `json:"tokenSymbol" binding:"required"`
+		CheckoutPage string            `json:"checkoutPage"`
+		PageParams   map[string]string `json:"pageParams"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "productId, blockChain, tokenSymbol are required"})
@@ -104,7 +138,7 @@ func (h *Handler) CreateOrder(c *gin.Context) {
 	sdk := h.getClient(apiKey.SecretKey)
 	orderNo := uuid.New().String()
 
-	payOrder, err := sdk.CreateOrder(&sdkmodel.CreateOrderRequest{
+	payOrder, err := sdk.CreateOrderV41(&sdkmodel.CreateOrderRequest{
 		AccessKeyID:     apiKey.AccessKeyID,
 		MerchantOrderID: orderNo,
 		BlockChain:      req.BlockChain,
@@ -113,6 +147,8 @@ func (h *Handler) CreateOrder(c *gin.Context) {
 		SplitterAddress: apiKey.Splitter,
 		Subject:         product.Name,
 		ExpireDuration:  600,
+		CheckoutPage:    req.CheckoutPage,
+		PageParams:      req.PageParams,
 	})
 	if err != nil {
 		log.Printf("HashNut CreateOrder failed: %v", err)
@@ -154,7 +190,7 @@ func (h *Handler) GetOrder(c *gin.Context) {
 		apiKey, err := h.store.GetApiKey(order.BlockChain)
 		if err == nil {
 			sdk := h.getClient(apiKey.SecretKey)
-			payOrder, err := sdk.QueryOrder(&sdkmodel.QueryOrderRequest{
+			payOrder, err := sdk.QueryOrderV41(&sdkmodel.QueryOrderRequest{
 				PayOrderID:      order.PayOrderID,
 				MerchantOrderID: order.OrderNo,
 				AccessSign:      order.AccessSign,
